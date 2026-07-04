@@ -36,6 +36,12 @@ Ical.expandRRuleCount ev 3   (* ["20240228","20240229","20240301"] — 2024 is a
   Jan 31 + 1 month → Feb 28/29).
 - Single-event parsing; `VCALENDAR` wrappers, folding of long lines, and
   multiple components are out of scope.
+- Numeric fields (the `DTSTART` date components and `RRULE` `INTERVAL`) are
+  parsed with a bounded 32-bit check, so an oversized untrusted value can never
+  raise `Overflow`. This keeps output identical across MLton (32-bit `int`) and
+  Poly/ML (63-bit `int`): an out-of-range `INTERVAL` falls back to the default
+  of `1`, and a malformed `DTSTART` raises the documented `Fail`, never
+  `Overflow` or `Subscript`.
 
 ## Installing with smlpkg
 

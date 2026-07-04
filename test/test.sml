@@ -47,4 +47,55 @@ fun run () = let
   val () = section "no RRULE"
   val noEv = { dtstart = "20240101T000000Z", rrule = NONE, summary = "x" }
   val () = checkStringList "single occurrence" (["20240101T000000Z"], I.expandRRuleCount noEv 5)
+
+  (* ---- cross-compiler integer-overflow guards --------------------------- *)
+  (* Int.fromString raises Overflow past 2^31 on MLton (32-bit int) while
+     Poly/ML (63-bit) accepts it: a crash AND a byte-identical divergence.
+     An oversized INTERVAL must fall back to the documented default of 1,
+     and never raise Overflow. A malformed / truncated DTSTART must raise the
+     documented Fail, never Overflow or Subscript. *)
+  val () = section "overflow guard: oversized INTERVAL falls back to default 1"
+  (* Classify the outcome of a thunk so we can assert "documented failure,
+     never Overflow/Subscript". *)
+  fun outcome thunk =
+    (thunk (); "ok")
+    handle Overflow => "overflow"
+         | Subscript => "subscript"
+         | Fail _ => "fail"
+         | _ => "other"
+
+  (* INTERVAL=2^31 (2147483648) — the boundary that overflows 32-bit int. *)
+  val ivBoundary = { dtstart = "20240101T000000Z"
+                   , rrule = SOME "FREQ=DAILY;INTERVAL=2147483648", summary = "" }
+  val () = checkString "INTERVAL=2147483648 never raises Overflow"
+             ("ok", outcome (fn () => I.expandRRuleCount ivBoundary 3))
+  val () = checkStringList "INTERVAL=2147483648 behaves as default 1"
+             (["20240101T000000Z","20240102T000000Z","20240103T000000Z"],
+              I.expandRRuleCount ivBoundary 3)
+
+  (* INTERVAL with a 12-digit value — well past 2^31. *)
+  val ivHuge = { dtstart = "20240101T000000Z"
+               , rrule = SOME "FREQ=DAILY;INTERVAL=999999999999", summary = "" }
+  val () = checkString "INTERVAL=999999999999 never raises Overflow"
+             ("ok", outcome (fn () => I.expandRRuleCount ivHuge 3))
+  val () = checkStringList "INTERVAL=999999999999 behaves as default 1"
+             (["20240101T000000Z","20240102T000000Z","20240103T000000Z"],
+              I.expandRRuleCount ivHuge 3)
+
+  (* A normal INTERVAL is unaffected by the guard. *)
+  val ivOk = { dtstart = "20240101T000000Z"
+             , rrule = SOME "FREQ=DAILY;INTERVAL=3", summary = "" }
+  val () = checkStringList "INTERVAL=3 still steps by 3"
+             (["20240101T000000Z","20240104T000000Z","20240107T000000Z"],
+              I.expandRRuleCount ivOk 3)
+
+  val () = section "overflow guard: malformed DTSTART raises documented Fail only"
+  (* Truncated DTSTART (< 8 chars): documented Fail, never Subscript. *)
+  val shortEv = { dtstart = "2024", rrule = NONE, summary = "" }
+  val () = checkString "truncated DTSTART raises Fail, not Subscript/Overflow"
+             ("fail", outcome (fn () => I.expandRRuleCount shortEv 1))
+  (* Non-numeric DTSTART digits: documented Fail, never Overflow. *)
+  val badEv = { dtstart = "xxxx0101T000000Z", rrule = NONE, summary = "" }
+  val () = checkString "non-numeric DTSTART raises Fail, not Overflow"
+             ("fail", outcome (fn () => I.expandRRuleCount badEv 1))
 in Harness.run () end end

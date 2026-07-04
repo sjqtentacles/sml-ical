@@ -60,14 +60,28 @@ struct
         val dim = daysInMonth (y', m)
     in (y', m, Int.min (d, dim)) end
 
+  (* Parse a bounded fixed-width decimal via IntInf so a large untrusted value
+     never raises Overflow (Int.fromString does past 2^31 on 32-bit MLton, but
+     not on 63-bit Poly/ML — a crash and a cross-compiler divergence). Returns
+     NONE out of range, mirroring an unparseable field. *)
+  fun boundedFromString s =
+    case IntInf.fromString s of
+        SOME n => if n >= ~2147483648 andalso n <= 2147483647
+                  then SOME (IntInf.toInt n) else NONE
+      | NONE => NONE
+
   (* Parse the leading "YYYYMMDD" of a DTSTART value; keep the remainder
      (e.g. "T120000Z") so it can be re-attached unchanged. *)
   fun splitDate s =
     if String.size s < 8 then raise Fail "DTSTART too short"
     else
       let
-        fun n a b = case Int.fromString (String.substring (s, a, b)) of
-                        SOME v => v | NONE => raise Fail "bad DTSTART digits"
+        (* Guard the substring: a component past the end of s yields the
+           documented Fail rather than a Subscript exception. *)
+        fun n a b =
+          if a + b > String.size s then raise Fail "bad DTSTART digits"
+          else case boundedFromString (String.substring (s, a, b)) of
+                   SOME v => v | NONE => raise Fail "bad DTSTART digits"
         val y = n 0 4 and m = n 4 2 and d = n 6 2
         val suffix = String.extract (s, 8, NONE)
       in ((y, m, d), suffix) end
@@ -96,7 +110,7 @@ struct
               val freq = Option.getOpt (rruleParam r "FREQ", "DAILY")
               val interval =
                 case rruleParam r "INTERVAL" of
-                    SOME s => (case Int.fromString s of SOME v => v | NONE => 1)
+                    SOME s => (case boundedFromString s of SOME v => v | NONE => 1)
                   | NONE => 1
               val stepFn =
                 case freq of
