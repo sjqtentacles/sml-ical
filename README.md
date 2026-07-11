@@ -26,6 +26,36 @@ val ev = Ical.parseVEvent "DTSTART:20240228\nRRULE:FREQ=DAILY"
 Ical.expandRRuleCount ev 3   (* ["20240228","20240229","20240301"] — 2024 is a leap year *)
 ```
 
+## Example
+
+`make example` builds and runs [`examples/demo.sml`](examples/demo.sml), which
+parses a VEVENT block and expands MONTHLY, WEEKLY, and RRULE-less recurrences,
+including leap-day clamping (output is byte-identical under MLton and
+Poly/ML):
+
+```
+Parse a VEVENT block:
+  dtstart = 20240229T090000Z
+  summary = Monthly sync
+  rrule   = FREQ=MONTHLY
+
+MONTHLY recurrence, 5 occurrences (leap-day clamping):
+  20240229T090000Z
+  20240329T090000Z
+  20240429T090000Z
+  20240529T090000Z
+  20240629T090000Z
+
+WEEKLY with INTERVAL=2, 4 occurrences:
+  20240101T000000Z
+  20240115T000000Z
+  20240129T000000Z
+  20240212T000000Z
+
+No RRULE (singleton):
+  20240615T120000Z
+```
+
 ## Scope and limitations
 
 - Recurrence covers `FREQ` + `INTERVAL` only. `COUNT`, `UNTIL`, `BYDAY`,
