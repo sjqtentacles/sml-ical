@@ -69,6 +69,8 @@ No RRULE (singleton):
   with `DTSTART` as written: with a local `DTSTART` and a UTC `UNTIL`, an
   occurrence within the zone's offset of the limit may be misjudged.
 - Occurrences past year 9999 raise `Fail`.
+- Property names, rule part names and rule values are matched in any case, as
+  RFC 5545 requires.
 - `MONTHLY`/`YEARLY` skip months and years without `DTSTART`'s day, as RFC 5545
   section 3.3.10 requires: after Jan 31 comes Mar 31, and after Feb 29 the next
   leap day.
@@ -77,8 +79,8 @@ No RRULE (singleton):
 - Numeric fields (the `DTSTART` date components and `RRULE` `INTERVAL`) are
   parsed with a bounded 32-bit check, so an oversized untrusted value can never
   raise `Overflow`. This keeps output identical across MLton (32-bit `int`) and
-  Poly/ML (63-bit `int`): an out-of-range `INTERVAL` falls back to the default
-  of `1`, and a malformed `DTSTART`, or an `INTERVAL` that is zero or not a
+  Poly/ML (63-bit `int`): an out-of-range `INTERVAL` steps past year 9999, so
+  a second occurrence raises `Fail`, and a malformed `DTSTART`, or an `INTERVAL` that is zero or not a
   plain decimal, raises the documented `Fail`, never `Overflow` or `Subscript`.
 
 ## Installing with smlpkg

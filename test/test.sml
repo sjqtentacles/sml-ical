@@ -51,10 +51,10 @@ fun run () = let
   (* ---- cross-compiler integer-overflow guards --------------------------- *)
   (* Int.fromString raises Overflow past 2^31 on MLton (32-bit int) while
      Poly/ML (63-bit) accepts it: a crash AND a byte-identical divergence.
-     An oversized INTERVAL must fall back to the documented default of 1,
-     and never raise Overflow. A malformed / truncated DTSTART must raise the
-     documented Fail, never Overflow or Subscript. *)
-  val () = section "overflow guard: oversized INTERVAL falls back to default 1"
+     An oversized INTERVAL steps past year 9999, which raises the documented
+     Fail, and must never raise Overflow. A malformed / truncated DTSTART must
+     raise the documented Fail, never Overflow or Subscript. *)
+  val () = section "overflow guard: oversized INTERVAL steps past year 9999"
   (* Classify the outcome of a thunk so we can assert "documented failure,
      never Overflow/Subscript". *)
   fun outcome thunk =
@@ -68,19 +68,17 @@ fun run () = let
   val ivBoundary = { dtstart = "20240101T000000Z"
                    , rrule = SOME "FREQ=DAILY;INTERVAL=2147483648", summary = "" }
   val () = checkString "INTERVAL=2147483648 never raises Overflow"
-             ("ok", outcome (fn () => I.expandRRuleCount ivBoundary 3))
-  val () = checkStringList "INTERVAL=2147483648 behaves as default 1"
-             (["20240101T000000Z","20240102T000000Z","20240103T000000Z"],
-              I.expandRRuleCount ivBoundary 3)
+             ("fail", outcome (fn () => I.expandRRuleCount ivBoundary 3))
+  val () = checkStringList "INTERVAL=2147483648 still has the first occurrence"
+             (["20240101T000000Z"], I.expandRRuleCount ivBoundary 1)
 
   (* INTERVAL with a 12-digit value — well past 2^31. *)
   val ivHuge = { dtstart = "20240101T000000Z"
                , rrule = SOME "FREQ=DAILY;INTERVAL=999999999999", summary = "" }
   val () = checkString "INTERVAL=999999999999 never raises Overflow"
-             ("ok", outcome (fn () => I.expandRRuleCount ivHuge 3))
-  val () = checkStringList "INTERVAL=999999999999 behaves as default 1"
-             (["20240101T000000Z","20240102T000000Z","20240103T000000Z"],
-              I.expandRRuleCount ivHuge 3)
+             ("fail", outcome (fn () => I.expandRRuleCount ivHuge 3))
+  val () = checkStringList "INTERVAL=999999999999 still has the first occurrence"
+             (["20240101T000000Z"], I.expandRRuleCount ivHuge 1)
 
   (* A normal INTERVAL is unaffected by the guard. *)
   val ivOk = { dtstart = "20240101T000000Z"
@@ -241,4 +239,23 @@ fun run () = let
              #dtstart (I.parseVEvent
                "BEGIN:VTODO\nDTSTART:19990101\nEND:VTODO\nBEGIN:VEVENT\t\nDTSTART:20240101\nEND:VEVENT\n"))
   val () = checkString "other names are not matched" ("", #dtstart (I.parseVEvent "DTSTARTX:1\n"))
+
+  val () = section "names and rule values in any case"
+  val () = dates "freq value" ("20240101", "FREQ=daily", 2) ["20240101","20240102"]
+  val () = dates "part names" ("20240101", "freq=Weekly;Interval=2;Count=2", 5)
+             ["20240101","20240115"]
+  val () = dates "BY* part" ("20240101", "freq=weekly;byday=mo", 2) ["20240101","20240108"]
+  val () = fails "unsupported BY* part" ("20240101", SOME "freq=weekly;byday=tu", 2)
+  val () = dates "UNTIL and a lower-case t" ("20240101t120000", "freq=daily;until=20240102t110000z", 5)
+             ["20240101t120000"]
+  val () = dates "oversized INTERVAL with UNTIL" ("20240101", "FREQ=DAILY;INTERVAL=2147483648;UNTIL=20240105", 5)
+             ["20240101"]
+  val low = I.parseVEvent (String.concatWith "\r\n"
+    [ "begin:vtodo", "dtstart:19990101", "end:vtodo", "begin:vevent", "begin:valarm"
+    , "summary:alarm", "end:valarm", "dtstart;value=date:20240101"
+    , "rrule:freq=daily", "Summary:Lunch", "end:vevent", "dtstart:20250101", "" ])
+  val () = checkString "lower-case dtstart" ("20240101", #dtstart low)
+  val () = checkString "rrule is returned as written"
+             ("freq=daily", Option.getOpt (#rrule low, "none"))
+  val () = checkString "summary keeps its case" ("Lunch", #summary low)
 in Harness.run () end end
