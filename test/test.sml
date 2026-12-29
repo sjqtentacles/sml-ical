@@ -36,12 +36,12 @@ fun run () = let
              (["20240101T000000Z","20240103T000000Z","20240105T000000Z"],
               I.expandRRuleCount ev2 3)
   val mo = { dtstart = "20240131T000000Z", rrule = SOME "FREQ=MONTHLY", summary = "" }
-  val () = checkStringList "monthly clamps short months"
-             (["20240131T000000Z","20240229T000000Z","20240329T000000Z"],
+  val () = checkStringList "monthly skips short months"
+             (["20240131T000000Z","20240331T000000Z","20240531T000000Z"],
               I.expandRRuleCount mo 3)
   val yr = { dtstart = "20240229T000000Z", rrule = SOME "FREQ=YEARLY", summary = "" }
-  val () = checkStringList "yearly clamps leap day"
-             (["20240229T000000Z","20250228T000000Z"],
+  val () = checkStringList "yearly skips to the next leap day"
+             (["20240229T000000Z","20280229T000000Z"],
               I.expandRRuleCount yr 2)
 
   val () = section "no RRULE"
@@ -153,11 +153,38 @@ fun run () = let
     [ ("20240101","FREQ=WEEKLY;BYDAY=TU"), ("20240101","FREQ=WEEKLY;BYDAY=MO,TU")
     , ("20240101","FREQ=MONTHLY;BYDAY=MO"), ("20240101","FREQ=DAILY;BYDAY=MO")
     , ("20240101","FREQ=MONTHLY;BYMONTHDAY=2"), ("20240101","FREQ=MONTHLY;BYMONTHDAY=-1")
-    , ("20240131","FREQ=MONTHLY;BYMONTHDAY=31"), ("20240101","FREQ=DAILY;BYMONTHDAY=1")
+    , ("20240131","FREQ=MONTHLY;BYMONTHDAY=30"), ("20240101","FREQ=DAILY;BYMONTHDAY=1")
     , ("20240101","FREQ=MONTHLY;BYMONTH=1"), ("20240101","FREQ=YEARLY;BYMONTH=2")
     , ("20240101","FREQ=YEARLY;BYMONTHDAY=1")
-    , ("20240229","FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29")
     , ("20240101","FREQ=WEEKLY;BYDAY=MO;BYSETPOS=1"), ("20240101","FREQ=WEEKLY;BYDAY") ]
+
+  val () = section "months and years without DTSTART's day are skipped"
+  val () = dates "the 30th skips February" ("20230130", "FREQ=MONTHLY", 4)
+             ["20230130","20230330","20230430","20230530"]
+  val () = dates "the 29th skips February in a common year" ("20230129", "FREQ=MONTHLY", 3)
+             ["20230129","20230329","20230429"]
+  val () = dates "the 29th keeps February in a leap year" ("20240129", "FREQ=MONTHLY", 3)
+             ["20240129","20240229","20240329"]
+  val () = dates "every second month from the 31st" ("20240131", "FREQ=MONTHLY;INTERVAL=2", 4)
+             ["20240131","20240331","20240531","20240731"]
+  val () = dates "every third month from November 30" ("20241130", "FREQ=MONTHLY;INTERVAL=3", 4)
+             ["20241130","20250530","20250830","20251130"]
+  val () = dates "INTERVAL past a year" ("20241231", "FREQ=MONTHLY;INTERVAL=13", 3)
+             ["20241231","20260131","20280331"]
+  val () = dates "COUNT counts only real dates" ("20240131", "FREQ=MONTHLY;COUNT=3", 9)
+             ["20240131","20240331","20240531"]
+  val () = dates "UNTIL in a skipped month" ("20240131", "FREQ=MONTHLY;UNTIL=20240430", 9)
+             ["20240131","20240331"]
+  val () = dates "leap day across 2100" ("20960229", "FREQ=YEARLY", 2) ["20960229","21040229"]
+  val () = dates "leap day every third year" ("20240229", "FREQ=YEARLY;INTERVAL=3", 2)
+             ["20240229","20360229"]
+  val () = dates "MONTHLY;BYMONTHDAY=31" ("20240131", "FREQ=MONTHLY;BYMONTHDAY=31", 2)
+             ["20240131","20240331"]
+  val () = dates "YEARLY;BYMONTH=2;BYMONTHDAY=29"
+             ("20240229", "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29", 2) ["20240229","20280229"]
+  val () = dates "no later leap day before UNTIL" ("99960229", "FREQ=YEARLY;UNTIL=99991231", 5)
+             ["99960229"]
+  val () = fails "no later leap day before year 10000" ("99960229", SOME "FREQ=YEARLY", 2)
 
   val () = section "INTERVAL must be a positive integer"
   val () = List.app

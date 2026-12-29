@@ -94,20 +94,19 @@ struct
   fun addDays ymd 0 = ymd
     | addDays ymd k = addDays (nextDay ymd) (k - 1)
 
-  (* Advance by one month, clamping the day to the target month's length. *)
-  fun nextMonth (y, m, d) =
-    let val (y', m') = if m < 12 then (y, m + 1) else (y + 1, 1)
-        val dim = daysInMonth (y', m')
-    in (y', m', Int.min (d, dim)) end
+  (* Advance by k months, k > 0, until the day exists: RFC 5545 section 3.3.10
+     skips an invalid date such as February 30. The search ends, at the latest
+     past year 9999, as the caller rejects those years anyway. *)
+  fun addMonths (y, m, d) k =
+    let
+      val m0 = m - 1 + k
+      val (y', m') = (y + m0 div 12, m0 mod 12 + 1)
+    in
+      if y' > 9999 orelse d <= daysInMonth (y', m') then (y', m', d)
+      else addMonths (y', m', d) k
+    end
 
-  fun addMonths ymd 0 = ymd
-    | addMonths ymd k = addMonths (nextMonth ymd) (k - 1)
-
-  (* Advance one year, clamping Feb-29 to Feb-28 in non-leap years. *)
-  fun addYears (y, m, d) k =
-    let val y' = y + k
-        val dim = daysInMonth (y', m)
-    in (y', m, Int.min (d, dim)) end
+  fun addYears ymd k = addMonths ymd (12 * k)
 
   fun allDigits s = s <> "" andalso CharVector.all Char.isDigit s
 
@@ -156,9 +155,8 @@ struct
     in List.nth (["SU", "MO", "TU", "WE", "TH", "FR", "SA"], k) end
 
   (* BY* parts are not evaluated, so only those that repeat what DTSTART
-     already fixes for this FREQ are accepted. Days past the 28th are not:
-     they skip short months, while the expansion below clamps. YEARLY with
-     BYMONTHDAY but no BYMONTH means that day of every month. *)
+     already fixes for this FREQ are accepted. YEARLY with BYMONTHDAY but no
+     BYMONTH means that day of every month. *)
   fun checkByParts freq (ymd as (_, m, d)) r =
     let
       fun is v s = allDigits s andalso String.size s <= 2
@@ -166,11 +164,10 @@ struct
       fun redundant (name, value) =
         case (freq, name) of
             ("WEEKLY", "BYDAY") => value = weekday ymd
-          | ("MONTHLY", "BYMONTHDAY") => d <= 28 andalso is d value
-          | ("YEARLY", "BYMONTH") => (m <> 2 orelse d <= 28) andalso is m value
+          | ("MONTHLY", "BYMONTHDAY") => is d value
+          | ("YEARLY", "BYMONTH") => is m value
           | ("YEARLY", "BYMONTHDAY") =>
-              (m <> 2 orelse d <= 28) andalso is d value
-              andalso Option.isSome (rruleParam r "BYMONTH")
+              is d value andalso Option.isSome (rruleParam r "BYMONTH")
           | _ => false
       fun check p =
         if not (String.isPrefix "BY" p) then ()
