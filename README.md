@@ -5,7 +5,7 @@
 iCalendar (RFC 5545) **VEVENT** parsing and recurrence-rule expansion for
 Standard ML. Parses the core date/recurrence/summary fields of an event and
 expands its `RRULE` into concrete occurrence dates using real calendar
-arithmetic (leap years, month-length clamping).
+arithmetic (leap years, month lengths).
 
 ## API
 
@@ -29,8 +29,8 @@ Ical.expandRRuleCount ev 3   (* ["20240228","20240229","20240301"] — 2024 is a
 ## Example
 
 `make example` builds and runs [`examples/demo.sml`](examples/demo.sml), which
-parses a VEVENT block and expands MONTHLY, WEEKLY, and RRULE-less recurrences,
-including leap-day clamping (output is byte-identical under MLton and
+parses a VEVENT block and expands MONTHLY, WEEKLY, and RRULE-less recurrences
+(output is byte-identical under MLton and
 Poly/ML):
 
 ```
@@ -39,7 +39,7 @@ Parse a VEVENT block:
   summary = Monthly sync
   rrule   = FREQ=MONTHLY
 
-MONTHLY recurrence, 5 occurrences (leap-day clamping):
+MONTHLY recurrence, 5 occurrences:
   20240229T090000Z
   20240329T090000Z
   20240429T090000Z
@@ -61,16 +61,17 @@ No RRULE (singleton):
 - Recurrence covers `FREQ`, `INTERVAL`, `COUNT` and `UNTIL`. `BY*` parts
   are **not** evaluated. Those that only repeat what `DTSTART` fixes are
   accepted: `BYDAY` with its weekday under `WEEKLY`, `BYMONTHDAY` with its day
-  (up to 28) under `MONTHLY`, and `BYMONTH`, alone or with `BYMONTHDAY`, under
-  `YEARLY` (except Feb 29). Any other `BY*` part raises `Fail`, as does a rule
+  under `MONTHLY`, and `BYMONTH`, alone or with `BYMONTHDAY`, under
+  `YEARLY`. Any other `BY*` part raises `Fail`, as does a rule
   with no `FREQ`.
 - Dates are treated as `YYYYMMDD` (date-only). Times, time zones (`TZID`),
   and `DTEND`/`DURATION` are not modelled. In particular `UNTIL` is compared
   with `DTSTART` as written: with a local `DTSTART` and a UTC `UNTIL`, an
   occurrence within the zone's offset of the limit may be misjudged.
 - Occurrences past year 9999 raise `Fail`.
-- `MONTHLY`/`YEARLY` clamp to the last valid day of the target month (e.g.
-  Jan 31 + 1 month → Feb 28/29).
+- `MONTHLY`/`YEARLY` skip months and years without `DTSTART`'s day, as RFC 5545
+  section 3.3.10 requires: after Jan 31 comes Mar 31, and after Feb 29 the next
+  leap day.
 - Single-event parsing: only the first `VEVENT` of the input is read (the
   whole input if it has none), and folding of long lines is out of scope.
 - Numeric fields (the `DTSTART` date components and `RRULE` `INTERVAL`) are

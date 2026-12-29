@@ -1,5 +1,5 @@
 (* demo.sml - parse a VEVENT block and expand its RRULE into concrete
-   occurrence dates, including leap-year and short-month clamping.
+   occurrence dates, across a leap day and short months.
    Deterministic: pure date arithmetic, no wall-clock reads. *)
 
 structure I = Ical
@@ -11,7 +11,7 @@ val () = print ("  dtstart = " ^ #dtstart ev ^ "\n")
 val () = print ("  summary = " ^ #summary ev ^ "\n")
 val () = print ("  rrule   = " ^ (case #rrule ev of SOME r => r | NONE => "(none)") ^ "\n")
 
-val () = print "\nMONTHLY recurrence, 5 occurrences (leap-day clamping):\n"
+val () = print "\nMONTHLY recurrence, 5 occurrences:\n"
 val occ = I.expandRRuleCount ev 5
 val () = List.app (fn d => print ("  " ^ d ^ "\n")) occ
 
