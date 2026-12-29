@@ -98,4 +98,120 @@ fun run () = let
   val badEv = { dtstart = "xxxx0101T000000Z", rrule = NONE, summary = "" }
   val () = checkString "non-numeric DTSTART raises Fail, not Overflow"
              ("fail", outcome (fn () => I.expandRRuleCount badEv 1))
+
+  fun expand dtstart rule n =
+    I.expandRRuleCount { dtstart = dtstart, rrule = rule, summary = "" } n
+  fun dates name (dtstart, rule, n) expected =
+    checkStringList name (expected, expand dtstart (SOME rule) n)
+  fun fails name (dtstart, rule, n) =
+    checkString name ("fail", outcome (fn () => expand dtstart rule n))
+
+  val () = section "COUNT and UNTIL"
+  val () = dates "COUNT below n" ("20240101", "FREQ=DAILY;COUNT=2", 5) ["20240101","20240102"]
+  val () = dates "COUNT above n" ("20240101", "FREQ=DAILY;COUNT=9", 2) ["20240101","20240102"]
+  val () = dates "COUNT past 2^31" ("20240101", "FREQ=DAILY;COUNT=99999999999", 2)
+             ["20240101","20240102"]
+  val () = dates "UNTIL is inclusive" ("20240101", "FREQ=WEEKLY;UNTIL=20240115", 5)
+             ["20240101","20240108","20240115"]
+  val () = dates "UNTIL between occurrences" ("20240101", "FREQ=WEEKLY;UNTIL=20240114", 5)
+             ["20240101","20240108"]
+  val () = dates "UNTIL at the same time" ("20240101T120000Z", "FREQ=DAILY;UNTIL=20240102T120000Z", 5)
+             ["20240101T120000Z","20240102T120000Z"]
+  val () = dates "UNTIL one second earlier" ("20240101T120000Z", "FREQ=DAILY;UNTIL=20240102T115959Z", 5)
+             ["20240101T120000Z"]
+  val () = dates "UNTIL before DTSTART" ("20240101", "FREQ=DAILY;UNTIL=20231231", 5) []
+  val () = dates "UNTIL stops before year 10000" ("99991230", "FREQ=DAILY;UNTIL=99991231", 5)
+             ["99991230","99991231"]
+  val () = fails "COUNT=0" ("20240101", SOME "FREQ=DAILY;COUNT=0", 1)
+  val () = fails "malformed UNTIL" ("20240101", SOME "FREQ=DAILY;UNTIL=2024", 1)
+
+  val () = section "rules that cannot be expanded raise Fail"
+  val () = fails "BYDAY" ("20240101", SOME "FREQ=WEEKLY;BYDAY=MO,WE,FR", 3)
+  val () = fails "BYMONTHDAY" ("20240101", SOME "BYMONTHDAY=15;FREQ=MONTHLY", 3)
+  val () = fails "no FREQ" ("20240101", SOME "INTERVAL=2", 3)
+  val () = dates "WKST is accepted" ("20240101", "FREQ=WEEKLY;WKST=SU", 2) ["20240101","20240108"]
+
+  val () = section "BY* parts that repeat DTSTART are accepted"
+  (* 1 January 2024 is a Monday *)
+  val () = dates "WEEKLY;BYDAY=MO" ("20240101T090000Z", "FREQ=WEEKLY;BYDAY=MO", 3)
+             ["20240101T090000Z","20240108T090000Z","20240115T090000Z"]
+  val () = dates "MONTHLY;BYMONTHDAY=1" ("20240101T090000Z", "FREQ=MONTHLY;BYMONTHDAY=1", 3)
+             ["20240101T090000Z","20240201T090000Z","20240301T090000Z"]
+  val () = dates "YEARLY;BYMONTH=1;BYMONTHDAY=1"
+             ("20240101T090000Z", "FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=1", 3)
+             ["20240101T090000Z","20250101T090000Z","20260101T090000Z"]
+  val () = dates "YEARLY;BYMONTHDAY=31;BYMONTH=12"
+             ("20241231", "FREQ=YEARLY;BYMONTHDAY=31;BYMONTH=12", 2) ["20241231","20251231"]
+  val () = dates "YEARLY;BYMONTH=3" ("20240305", "FREQ=YEARLY;BYMONTH=3", 2)
+             ["20240305","20250305"]
+  val () = List.app
+    (fn (d, wd) => dates (d ^ " is " ^ wd) (d, "FREQ=WEEKLY;BYDAY=" ^ wd, 1) [d])
+    [ ("20240229","TH"), ("20240301","FR"), ("20231231","SU"), ("20000101","SA")
+    , ("19000228","WE"), ("20250107","TU") ]
+  val () = List.app
+    (fn (d, rule) => fails (d ^ " " ^ rule) (d, SOME rule, 1))
+    [ ("20240101","FREQ=WEEKLY;BYDAY=TU"), ("20240101","FREQ=WEEKLY;BYDAY=MO,TU")
+    , ("20240101","FREQ=MONTHLY;BYDAY=MO"), ("20240101","FREQ=DAILY;BYDAY=MO")
+    , ("20240101","FREQ=MONTHLY;BYMONTHDAY=2"), ("20240101","FREQ=MONTHLY;BYMONTHDAY=-1")
+    , ("20240131","FREQ=MONTHLY;BYMONTHDAY=31"), ("20240101","FREQ=DAILY;BYMONTHDAY=1")
+    , ("20240101","FREQ=MONTHLY;BYMONTH=1"), ("20240101","FREQ=YEARLY;BYMONTH=2")
+    , ("20240101","FREQ=YEARLY;BYMONTHDAY=1")
+    , ("20240229","FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29")
+    , ("20240101","FREQ=WEEKLY;BYDAY=MO;BYSETPOS=1"), ("20240101","FREQ=WEEKLY;BYDAY") ]
+
+  val () = section "INTERVAL must be a positive integer"
+  val () = List.app
+    (fn iv => fails ("INTERVAL=" ^ iv) ("20240101", SOME ("FREQ=DAILY;INTERVAL=" ^ iv), 3))
+    ["0", "2x", "abc", "", "+2", "-1", "~1"]
+
+  val () = section "large INTERVAL gives the same result on both compilers"
+  val () = List.app
+    (fn (freq, iv) =>
+       let val rule = "FREQ=" ^ freq ^ ";INTERVAL=" ^ iv
+       in dates (rule ^ " n=1") ("20240101", rule, 1) ["20240101"];
+          fails (rule ^ " n=2") ("20240101", SOME rule, 2)
+       end)
+    [("YEARLY", "2147483647"), ("MONTHLY", "2147483647"),
+     ("WEEKLY", "400000000"), ("DAILY", "2147483647")]
+  val () = dates "largest yearly step" ("00010101", "FREQ=YEARLY;INTERVAL=9998", 2)
+             ["00010101","99990101"]
+  val () = fails "one year more" ("00010101", SOME "FREQ=YEARLY;INTERVAL=9999", 2)
+  val () = fails "daily past year 9999" ("99991231", SOME "FREQ=DAILY", 2)
+
+  val () = section "DTSTART must be a real date"
+  val () = List.app (fn d => fails d (d, NONE, 1))
+    ["2024-01-01", "-0240101", " 0240101", "20240100", "20240199", "20240001",
+     "20241301", "20230229", "20240431"]
+  val () = checkStringList "leap day accepted" (["20240229"], expand "20240229" NONE 1)
+
+  val () = section "parseVEvent on real .ics input"
+  val ics = String.concatWith "\r\n"
+    [ "BEGIN:VCALENDAR", "BEGIN:VTIMEZONE", "TZID:Europe/Paris", "BEGIN:STANDARD"
+    , "DTSTART:19701025T030000", "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU"
+    , "END:STANDARD", "END:VTIMEZONE", "BEGIN:VEVENT", "BEGIN:VALARM"
+    , "SUMMARY:alarm", "END:VALARM", "DTSTART;TZID=Europe/Paris:20240101T090000"
+    , "SUMMARY;ALTREP=\"http://x/y\";LANGUAGE=en:Lunch: noon", "END:VEVENT"
+    , "BEGIN:VEVENT", "DTSTART:20250101", "RRULE:FREQ=DAILY", "END:VEVENT"
+    , "END:VCALENDAR", "" ]
+  val icsEv = I.parseVEvent ics
+  val () = checkString "dtstart of the first VEVENT" ("20240101T090000", #dtstart icsEv)
+  val () = checkBool "no rrule from other components" (false, Option.isSome (#rrule icsEv))
+  val () = checkString "summary with parameters" ("Lunch: noon", #summary icsEv)
+  val bare = I.parseVEvent "DTSTART;VALUE=DATE:20240101\r\nRRULE:FREQ=DAILY\r\nSUMMARY:x\r\n"
+  val () = checkString "bare lines: dtstart" ("20240101", #dtstart bare)
+  val () = checkString "bare lines: rrule" ("FREQ=DAILY", Option.getOpt (#rrule bare, "none"))
+  val () = checkString "bare lines: summary" ("x", #summary bare)
+  val () = List.app
+    (fn (name, first, last) =>
+       let val v = I.parseVEvent (first ^ "\nDTSTART:20240101\nSUMMARY:a\n" ^ last ^ "\n")
+       in checkString (name ^ ": dtstart") ("20240101", #dtstart v);
+          checkString (name ^ ": summary") ("a", #summary v)
+       end)
+    [ ("VTODO only", "BEGIN:VTODO", "END:VTODO")
+    , ("bare VCALENDAR", "BEGIN:VCALENDAR", "END:VCALENDAR")
+    , ("trailing space", "BEGIN:VEVENT ", "END:VEVENT ") ]
+  val () = checkString "BEGIN:VEVENT with a trailing blank still selects the event" ("20240101",
+             #dtstart (I.parseVEvent
+               "BEGIN:VTODO\nDTSTART:19990101\nEND:VTODO\nBEGIN:VEVENT\t\nDTSTART:20240101\nEND:VEVENT\n"))
+  val () = checkString "other names are not matched" ("", #dtstart (I.parseVEvent "DTSTARTX:1\n"))
 in Harness.run () end end
