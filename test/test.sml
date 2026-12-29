@@ -258,4 +258,16 @@ fun run () = let
   val () = checkString "rrule is returned as written"
              ("freq=daily", Option.getOpt (#rrule low, "none"))
   val () = checkString "summary keeps its case" ("Lunch", #summary low)
+
+  (* the vendored sml-tzdb, whole; expected values from Python's zoneinfo *)
+  val () = section "vendored time zones"
+  val () = List.app
+    (fn (zone, (y, m, d), expected) =>
+       checkString (zone ^ " " ^ Int.toString y ^ "/" ^ Int.toString m ^ "/" ^ Int.toString d)
+         (expected, Tzdb.utcOffset zone {year = y, month = m, day = d, hour = 12, minute = 0}))
+    [ ("UTC", (2024, 7, 1), "+0000")
+    , ("America/New_York", (2024, 3, 9), "-0500"), ("America/New_York", (2024, 3, 10), "-0400")
+    , ("America/New_York", (2024, 11, 2), "-0400"), ("America/New_York", (2024, 11, 4), "-0500")
+    , ("Europe/Paris", (2024, 1, 1), "+0100"), ("Europe/Paris", (2024, 7, 1), "+0200")
+    , ("Asia/Kolkata", (2024, 1, 1), "+0530") ]
 in Harness.run () end end
