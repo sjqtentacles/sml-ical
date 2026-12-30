@@ -10,6 +10,14 @@ struct
         else l
     in List.map dropCR (String.tokens (fn c => c = #"\n") s) end
 
+  (* Names and enumerated values are case-insensitive (RFC 5545 section 2). *)
+  val upper = String.map Char.toUpper
+
+  (* `pref` must be in upper case. *)
+  fun hasPrefix pref s =
+    String.size s >= String.size pref
+    andalso upper (String.substring (s, 0, String.size pref)) = pref
+
   (* The property lines of the first VEVENT, without those of components nested
      in it (VALARM). Input with no BEGIN:VEVENT is searched whole, whatever
      else it contains. *)
@@ -20,11 +28,11 @@ struct
       fun trimmed l = Substring.string (Substring.dropr isBlank (Substring.full l))
       fun fromEvent [] = NONE
         | fromEvent (l :: rest) =
-            if trimmed l = "BEGIN:VEVENT" then SOME rest else fromEvent rest
+            if upper (trimmed l) = "BEGIN:VEVENT" then SOME rest else fromEvent rest
       fun own (_, [], acc) = List.rev acc
         | own (depth, l :: rest, acc) =
-            if String.isPrefix "BEGIN:" l then own (depth + 1, rest, acc)
-            else if String.isPrefix "END:" l then
+            if hasPrefix "BEGIN:" l then own (depth + 1, rest, acc)
+            else if hasPrefix "END:" l then
               if depth = 0 then List.rev acc else own (depth - 1, rest, acc)
             else own (depth, rest, if depth = 0 then l :: acc else acc)
     in
@@ -48,7 +56,7 @@ struct
             | _ => value (i + 1, quoted)
       val k = String.size key
     in
-      if String.isPrefix (key ^ ":") line orelse String.isPrefix (key ^ ";") line
+      if hasPrefix (key ^ ":") line orelse hasPrefix (key ^ ";") line
       then value (k, false) else NONE
     end
 
@@ -186,7 +194,7 @@ struct
   fun notAfter (ymd, suffix) (untilYmd, untilSuffix) =
     let
       fun time s =
-        if String.size s >= 7 andalso String.sub (s, 0) = #"T"
+        if String.size s >= 7 andalso Char.toUpper (String.sub (s, 0)) = #"T"
         then SOME (String.substring (s, 1, 6)) else NONE
       fun day (y, m, d) = (y * 100 + m) * 100 + d
     in
@@ -210,8 +218,9 @@ struct
     in
       case rrule of
           NONE => [fmt (ymd0, suffix)]
-        | SOME r =>
+        | SOME rule =>
             let
+              val r = upper rule
               val freq =
                 case rruleParam r "FREQ" of
                     SOME f => f
@@ -219,7 +228,9 @@ struct
               val () = checkByParts freq ymd0 r
               val interval =
                 case rruleParam r "INTERVAL" of
-                    SOME s => Option.getOpt (positive "INTERVAL" s, 1)
+                    (* a value past 2^31-1 steps past year 9999 as surely as
+                       2^31-1 does *)
+                    SOME s => Option.getOpt (positive "INTERVAL" s, 2147483647)
                   | NONE => 1
               val limit =
                 case rruleParam r "COUNT" of
